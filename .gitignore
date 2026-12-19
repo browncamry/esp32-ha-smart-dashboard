@@ -1,12 +1,24 @@
-# Home Assistant backups (contains sensitive configs & tokens)
+# Home Assistant backups & archives (contains sensitive configs & tokens)
 ha_backup/
+*.tar.gz
+*.tar
+*.zip
 
-# ESPHome secrets & build artifacts
+# ESPHome secrets (keep secrets.yaml.example tracked)
 secrets.yaml
+secrets.*.yaml
+!secrets.yaml.example
+
+# ESPHome, PlatformIO & ESP-IDF build artifacts
 .esphome/
+.pio/
+.cache/
 *.bin
 *.elf
 *.uf2
+*.map
+*.hex
+*.log
 
 # Python virtual environments & caches
 .venv/
