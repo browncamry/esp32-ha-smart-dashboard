@@ -1,0 +1,1184 @@
+# =============================================================================
+# Waveshare ESP32-S3-Touch-LCD-7B — Home Assistant Smart Climate & EV Dashboard
+# =============================================================================
+# Hardware: Waveshare ESP32-S3-Touch-LCD-7B (1024x600 IPS, GT911 capacitive
+#           touch, CH32V003 I2C I/O expander, 16MB Flash, 8MB Octal PSRAM)
+# Requires: ESPHome 2025.11+ (built-in waveshare_io_ch32v003, mipi_rgb, lvgl)
+#
+# IMPORTANT: After adopting this device in Home Assistant:
+#   Settings -> Devices & Services -> ESPHome -> [this device] -> Configure
+#   Enable: "Allow the device to perform Home Assistant actions"
+# =============================================================================
+
+substitutions:
+  device_name: "esp32-home-dashboard"
+  friendly_name: "Home Climate & EV Dashboard"
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  min_version: 2025.11.0
+  platformio_options:
+    board_build.flash_mode: dio
+    board_build.f_flash: 80MHz
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_ESP32S3_DEFAULT_CPU_FREQ_240: "y"
+      CONFIG_ESP32S3_DATA_CACHE_64KB: "y"
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
+      # Prevents RGB parallel DMA from starving Wi-Fi / Flash reads
+      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: "y"
+      CONFIG_SPIRAM_RODATA: "y"
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+  level: INFO
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "${device_name}-fallback"
+    password: !secret fallback_ap_password
+
+captive_portal:
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  on_client_connected:
+    - lvgl.label.update:
+        id: lbl_ha_status
+        text: "HA OK"
+        text_color: 0x22C55E
+  on_client_disconnected:
+    - lvgl.label.update:
+        id: lbl_ha_status
+        text: "HA OFFLINE"
+        text_color: 0xEF4444
+
+# =============================================================================
+# Hardware Peripherals (Waveshare ESP32-S3-Touch-LCD-7B)
+# =============================================================================
+
+i2c:
+  - id: bus_a
+    sda: GPIO8
+    scl: GPIO9
+    frequency: 400kHz
+    scan: true
+
+# Waveshare 7B uses a CH32V003 helper MCU at 0x24 (NOT CH422G)
+# EXIO1 = GT911 Touch Reset | EXIO2 = Backlight Enable | EXIO3 = LCD Reset
+# EXIO4 = SD Card CS        | EXIO5 = USB/CAN Select   | EXIO6 = LCD Power En
+waveshare_io_ch32v003:
+  - id: io_exp
+    address: 0x24
+    i2c_id: bus_a
+
+power_supply:
+  - id: lcd_backlight_enable
+    pin:
+      waveshare_io_ch32v003: io_exp
+      number: 2
+      mode:
+        output: true
+
+output:
+  - platform: waveshare_io_ch32v003
+    waveshare_io_ch32v003_id: io_exp
+    id: lcd_backlight_pwm
+    # PWM is inverted on the Waveshare 7B revision. If brightness acts
+    # reversed on your batch, change inverted to false.
+    inverted: true
+    zero_means_zero: true
+    power_supply: lcd_backlight_enable
+    safe_pwm_levels:
+      min_value: 1
+      max_value: 247
+
+light:
+  - platform: monochromatic
+    id: lcd_backlight
+    name: "Screen Backlight"
+    output: lcd_backlight_pwm
+    restore_mode: ALWAYS_ON
+    default_transition_length: 0.3s
+
+display:
+  - platform: mipi_rgb
+    id: main_display
+    model: RPI
+    dimensions:
+      width: 1024
+      height: 600
+    color_order: RGB
+    # 16MHz is conservative and avoids Wi-Fi starvation; can raise to 20-25MHz if desired
+    pclk_frequency: 16MHz
+    pclk_inverted: true
+    de_pin: GPIO5
+    hsync_pin: GPIO46
+    vsync_pin: GPIO3
+    pclk_pin: GPIO7
+    hsync_back_porch: 152
+    hsync_front_porch: 48
+    hsync_pulse_width: 162
+    vsync_back_porch: 13
+    vsync_front_porch: 3
+    vsync_pulse_width: 45
+    data_pins:
+      red:
+        - 1   # R3
+        - 2   # R4
+        - 42  # R5
+        - 41  # R6
+        - 40  # R7
+      green:
+        - 39  # G2
+        - 0   # G3
+        - 45  # G4
+        - 48  # G5
+        - 47  # G6
+        - 21  # G7
+      blue:
+        - 14  # B3
+        - 38  # B4
+        - 18  # B5
+        - 17  # B6
+        - 10  # B7
+    reset_pin:
+      waveshare_io_ch32v003: io_exp
+      number: 3
+    enable_pin:
+      waveshare_io_ch32v003: io_exp
+      number: 6
+    auto_clear_enabled: false
+
+touchscreen:
+  - platform: gt911
+    id: main_touch
+    i2c_id: bus_a
+    display: main_display
+    interrupt_pin: GPIO4
+    reset_pin:
+      waveshare_io_ch32v003: io_exp
+      number: 1
+    on_touch:
+      - if:
+          condition:
+            lambda: 'return id(g_screen_dimmed);'
+          then:
+            - globals.set:
+                id: g_screen_dimmed
+                value: "false"
+            - light.turn_on:
+                id: lcd_backlight
+                brightness: 85%
+
+# =============================================================================
+# Fonts (Google Fonts downloaded automatically at compile time by ESPHome)
+# =============================================================================
+
+font:
+  - file: "gfonts://Roboto@400"
+    id: font_sm
+    size: 18
+    glyphs: ' !"#$%&''()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~°'
+  - file: "gfonts://Roboto@700"
+    id: font_sm_bold
+    size: 18
+    glyphs: ' !"#$%&''()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~°'
+  - file: "gfonts://Roboto@700"
+    id: font_md_bold
+    size: 23
+    glyphs: ' !"#$%&''()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~°'
+  - file: "gfonts://Roboto@700"
+    id: font_lg_bold
+    size: 34
+    glyphs: ' !"#$%&''()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~°'
+  - file: "gfonts://Roboto@700"
+    id: font_xl_bold
+    size: 52
+    glyphs: ' +-./0123456789:ACFHIMNOSW°%'
+
+# =============================================================================
+# Local State Globals & Helper Scripts
+# =============================================================================
+
+globals:
+  - id: g_base_ideal_temp
+    type: float
+    restore_value: false
+    initial_value: "24.0"
+  - id: g_climate_rec_mode
+    type: std::string
+    restore_value: false
+    initial_value: '"--"'
+  - id: g_climate_rec_fan
+    type: std::string
+    restore_value: false
+    initial_value: '"--"'
+  - id: g_ev_soc
+    type: std::string
+    restore_value: false
+    initial_value: '"--"'
+  - id: g_ev_excess_solar
+    type: std::string
+    restore_value: false
+    initial_value: '"--"'
+  - id: g_ev_emerg_remaining
+    type: std::string
+    restore_value: false
+    initial_value: '""'
+  - id: g_screen_dimmed
+    type: bool
+    restore_value: false
+    initial_value: "false"
+
+script:
+  - id: update_climate_rec_subtitle
+    then:
+      - lvgl.label.update:
+          id: lbl_climate_rec_sub
+          text: !lambda |-
+            return "Recommended: " + id(g_climate_rec_mode) + "  |  Fan: " + id(g_climate_rec_fan);
+
+  - id: update_ev_context_subtitle
+    then:
+      - lvgl.label.update:
+          id: lbl_ev_context_sub
+          text: !lambda |-
+            return "EV SOC: " + id(g_ev_soc) + "  |  Excess Solar: " + id(g_ev_excess_solar);
+
+  - id: update_ev_emergency_ui
+    then:
+      - lvgl.label.update:
+          id: lbl_ev_emerg_status
+          text: !lambda |-
+            return id(ha_ev_emergency_active).state ? "ACTIVE" : "INACTIVE";
+          text_color: !lambda |-
+            return id(ha_ev_emergency_active).state ? lv_color_hex(0xEF4444) : lv_color_hex(0x94A3B8);
+      - lvgl.label.update:
+          id: lbl_ev_emerg_sub
+          text: !lambda |-
+            if (id(ha_ev_emergency_active).state) {
+              if (!id(g_ev_emerg_remaining).empty() &&
+                  id(g_ev_emerg_remaining) != "None" &&
+                  id(g_ev_emerg_remaining) != "null" &&
+                  id(g_ev_emerg_remaining) != "0") {
+                return "Manual emergency: " + id(g_ev_emerg_remaining) + " min remaining";
+              }
+              return "Emergency charging in progress";
+            }
+            return "Tap ON to force full-rate charging for 1 hour";
+      - lvgl.widget.update:
+          id: btn_ev_emerg_on
+          bg_color: !lambda |-
+            return id(ha_ev_emergency_active).state ? lv_color_hex(0xDC2626) : lv_color_hex(0x991B1B);
+      - lvgl.widget.update:
+          id: btn_ev_emerg_off
+          bg_color: !lambda |-
+            return id(ha_ev_emergency_active).state ? lv_color_hex(0x475569) : lv_color_hex(0x1E293B);
+
+  - id: send_base_ideal_temp
+    then:
+      - lvgl.label.update:
+          id: lbl_climate_base_temp
+          text: !lambda |-
+            return str_sprintf("%.1f °C", id(g_base_ideal_temp));
+      - homeassistant.action:
+          action: number.set_value
+          data:
+            entity_id: number.smart_climate_optimizer_base_ideal_temperature
+            value: !lambda |-
+              return str_sprintf("%.1f", id(g_base_ideal_temp));
+
+# =============================================================================
+# Home Assistant Entity Subscriptions (Matched from ha_backup)
+# =============================================================================
+
+binary_sensor:
+  # --- Tab 1: Climate Control ---
+  - platform: homeassistant
+    id: ha_climate_auto
+    entity_id: switch.smart_climate_optimizer_automation_enabled
+    on_state:
+      - lvgl.widget.update:
+          id: sw_climate_auto
+          state:
+            checked: !lambda 'return x;'
+      - lvgl.label.update:
+          id: lbl_climate_auto_state
+          text: !lambda 'return x ? "ENABLED" : "DISABLED";'
+          text_color: !lambda 'return x ? lv_color_hex(0x22C55E) : lv_color_hex(0x94A3B8);'
+
+  # --- Tab 2: EV Charging ---
+  - platform: homeassistant
+    id: ha_ev_auto
+    entity_id: switch.smart_ev_charger_optimizer_automation_enabled
+    on_state:
+      - lvgl.widget.update:
+          id: sw_ev_auto
+          state:
+            checked: !lambda 'return x;'
+      - lvgl.label.update:
+          id: lbl_ev_auto_state
+          text: !lambda 'return x ? "ENABLED" : "DISABLED";'
+          text_color: !lambda 'return x ? lv_color_hex(0x22C55E) : lv_color_hex(0x94A3B8);'
+
+  - platform: homeassistant
+    id: ha_ev_emergency_active
+    entity_id: binary_sensor.smart_ev_charger_optimizer_emergency_charging_active
+    on_state:
+      - script.execute: update_ev_emergency_ui
+
+sensor:
+  # Optional onboard Li-Po battery voltage monitor (CH32V003 ADC)
+  - platform: waveshare_io_ch32v003
+    waveshare_io_ch32v003_id: io_exp
+    name: "Board Battery Voltage"
+    id: board_battery_voltage
+    reference_voltage: 9.9
+    update_interval: 60s
+
+  # --- Tab 1: Climate Control ---
+  - platform: homeassistant
+    id: ha_climate_base_temp
+    entity_id: number.smart_climate_optimizer_base_ideal_temperature
+    on_value:
+      - lambda: |-
+          if (!isnan(x)) {
+            id(g_base_ideal_temp) = x;
+          }
+      - lvgl.label.update:
+          id: lbl_climate_base_temp
+          text: !lambda |-
+            if (isnan(x)) return std::string("-- °C");
+            return str_sprintf("%.1f °C", x);
+
+  - platform: homeassistant
+    id: ha_climate_effective_target
+    entity_id: sensor.smart_climate_optimizer_effective_target_temperature
+    on_value:
+      - lvgl.label.update:
+          id: lbl_climate_eff_target
+          text: !lambda |-
+            if (isnan(x)) return std::string("Effective: --");
+            return str_sprintf("Effective: %.1f °C", x);
+
+  # --- Tab 2: EV Charging ---
+  - platform: homeassistant
+    id: ha_ev_target_current
+    entity_id: sensor.smart_ev_charger_optimizer_target_charging_current
+    on_value:
+      - lvgl.label.update:
+          id: lbl_ev_target_current
+          text: !lambda |-
+            if (isnan(x)) return std::string("-- A");
+            return str_sprintf("%.0f A", x);
+          text_color: !lambda |-
+            if (isnan(x) || x <= 0.1f) return lv_color_hex(0x94A3B8);
+            return lv_color_hex(0x38BDF8);
+
+  - platform: homeassistant
+    id: ha_ev_soc
+    entity_id: sensor.smart_ev_charger_optimizer_cached_ev_battery_soc
+    on_value:
+      - lambda: |-
+          id(g_ev_soc) = isnan(x) ? "--" : str_sprintf("%.0f%%", x);
+      - script.execute: update_ev_context_subtitle
+
+  - platform: homeassistant
+    id: ha_ev_excess_solar
+    entity_id: sensor.smart_ev_charger_optimizer_excess_solar_power
+    on_value:
+      - lambda: |-
+          id(g_ev_excess_solar) = isnan(x) ? "--" : str_sprintf("%.2f kW", x);
+      - script.execute: update_ev_context_subtitle
+
+text_sensor:
+  # --- Tab 1: Climate Control ---
+  # Main iZone ducted HVAC controller current state (cool / heat / fan_only / dry / auto / off)
+  - platform: homeassistant
+    id: ha_hvac_current_mode
+    entity_id: climate.izone_controller_402001812
+    on_value:
+      - lvgl.label.update:
+          id: lbl_climate_hvac_mode
+          text: !lambda |-
+            if (x == "cool") return std::string("COOLING");
+            if (x == "heat") return std::string("HEATING");
+            if (x == "fan_only") return std::string("FAN ONLY");
+            if (x == "dry") return std::string("DRY");
+            if (x == "auto" || x == "heat_cool") return std::string("AUTO");
+            if (x == "off") return std::string("OFF");
+            if (x.empty() || x == "unknown" || x == "unavailable") return std::string("--");
+            std::string up = x;
+            for (auto &c : up) c = toupper(c);
+            return up;
+          text_color: !lambda |-
+            if (x == "cool") return lv_color_hex(0x38BDF8);
+            if (x == "heat") return lv_color_hex(0xF97316);
+            if (x == "fan_only") return lv_color_hex(0x2DD4BF);
+            if (x == "dry") return lv_color_hex(0xA78BFA);
+            if (x == "auto" || x == "heat_cool") return lv_color_hex(0x22C55E);
+            return lv_color_hex(0x94A3B8);
+
+  - platform: homeassistant
+    id: ha_climate_rec_mode
+    entity_id: sensor.smart_climate_optimizer_recommended_hvac_mode
+    on_value:
+      - lambda: |-
+          id(g_climate_rec_mode) = x.empty() ? "--" : x;
+      - script.execute: update_climate_rec_subtitle
+
+  - platform: homeassistant
+    id: ha_climate_rec_fan
+    entity_id: sensor.smart_climate_optimizer_recommended_fan_mode
+    on_value:
+      - lambda: |-
+          id(g_climate_rec_fan) = x.empty() ? "--" : x;
+      - script.execute: update_climate_rec_subtitle
+
+  - platform: homeassistant
+    id: ha_climate_strategy
+    entity_id: sensor.smart_climate_optimizer_active_strategy
+    on_value:
+      - lvgl.label.update:
+          id: lbl_climate_strategy
+          text: !lambda |-
+            if (x.empty() || x == "unknown") return std::string("Strategy: --");
+            std::string s = x;
+            for (auto &c : s) {
+              if (c == '_') c = ' ';
+            }
+            return "Strategy: " + s;
+
+  - platform: homeassistant
+    id: ha_climate_dry_run
+    entity_id: sensor.smart_climate_optimizer_active_strategy
+    attribute: dry_run
+    on_value:
+      - lvgl.label.update:
+          id: lbl_climate_dry_run
+          text: !lambda |-
+            if (x == "True" || x == "true" || x == "1") return std::string("DRY-RUN");
+            return std::string("ACTIVE");
+          text_color: !lambda |-
+            if (x == "True" || x == "true" || x == "1") return lv_color_hex(0xF59E0B);
+            return lv_color_hex(0x22C55E);
+
+  - platform: homeassistant
+    id: ha_climate_reason
+    entity_id: sensor.smart_climate_optimizer_decision_reason
+    on_value:
+      - lvgl.label.update:
+          id: lbl_climate_reason
+          text: !lambda |-
+            if (x.empty() || x == "unknown" || x == "unavailable") {
+              return std::string("Waiting for optimizer evaluation...");
+            }
+            return x;
+
+  - platform: homeassistant
+    id: ha_climate_last_actions
+    entity_id: sensor.smart_climate_optimizer_active_strategy
+    attribute: last_actions
+    on_value:
+      - lvgl.label.update:
+          id: lbl_climate_actions
+          text: !lambda |-
+            if (x.empty() || x == "[]" || x == "None" || x == "null") {
+              return std::string("- None");
+            }
+            // Convert Python/JSON list string "['a', 'b']" into clean bullet lines
+            std::string s = x;
+            if (!s.empty() && s.front() == '[') s.erase(0, 1);
+            if (!s.empty() && s.back() == ']') s.pop_back();
+            std::string out = "- ";
+            for (size_t i = 0; i < s.size(); i++) {
+              if (i + 3 < s.size() && (s[i] == '\'' || s[i] == '"') &&
+                  s[i + 1] == ',' && s[i + 2] == ' ' && (s[i + 3] == '\'' || s[i + 3] == '"')) {
+                out += "\n- ";
+                i += 3;
+              } else if (s[i] == '\'' || s[i] == '"') {
+                // Skip outer quotes around list items
+                if (i == 0 || i == s.size() - 1) continue;
+                out += s[i];
+              } else {
+                out += s[i];
+              }
+            }
+            return out;
+
+  # --- Tab 2: EV Charging ---
+  - platform: homeassistant
+    id: ha_ev_rec_action
+    entity_id: sensor.smart_ev_charger_optimizer_recommended_charging_action
+    on_value:
+      - lvgl.label.update:
+          id: lbl_ev_rec_action
+          text: !lambda |-
+            if (x == "start") return std::string("START CHARGING");
+            if (x == "stop") return std::string("STOP CHARGING");
+            if (x == "hold") return std::string("HOLD");
+            if (x.empty() || x == "unknown") return std::string("--");
+            std::string up = x;
+            for (auto &c : up) c = toupper(c);
+            return up;
+          text_color: !lambda |-
+            if (x == "start") return lv_color_hex(0x22C55E);
+            if (x == "stop") return lv_color_hex(0xEF4444);
+            if (x == "hold") return lv_color_hex(0xF59E0B);
+            return lv_color_hex(0x94A3B8);
+
+  - platform: homeassistant
+    id: ha_ev_strategy
+    entity_id: sensor.smart_ev_charger_optimizer_active_strategy
+    on_value:
+      - lvgl.label.update:
+          id: lbl_ev_strategy
+          text: !lambda |-
+            if (x.empty() || x == "unknown") return std::string("Strategy: --");
+            std::string s = x;
+            for (auto &c : s) {
+              if (c == '_') c = ' ';
+            }
+            return "Strategy: " + s;
+
+  - platform: homeassistant
+    id: ha_ev_emerg_remaining
+    entity_id: sensor.smart_ev_charger_optimizer_active_strategy
+    attribute: manual_emergency_remaining_min
+    on_value:
+      - lambda: |-
+          id(g_ev_emerg_remaining) = x;
+      - script.execute: update_ev_emergency_ui
+
+  - platform: homeassistant
+    id: ha_ev_reason
+    entity_id: sensor.smart_ev_charger_optimizer_decision_reason
+    on_value:
+      - lvgl.label.update:
+          id: lbl_ev_reason
+          text: !lambda |-
+            if (x.empty() || x == "unknown" || x == "unavailable") {
+              return std::string("Waiting for EV optimizer...");
+            }
+            return x;
+
+  - platform: homeassistant
+    id: ha_ev_last_action
+    entity_id: sensor.smart_ev_charger_optimizer_last_action
+    on_value:
+      - lvgl.label.update:
+          id: lbl_ev_last_action
+          text: !lambda |-
+            if (x.empty() || x == "unknown" || x == "unavailable") {
+              return std::string("Last action: --");
+            }
+            return "Last: " + x;
+
+# =============================================================================
+# LVGL 1024x600 Swipeable Tabbed Dashboard
+# =============================================================================
+
+lvgl:
+  displays:
+    - main_display
+  touchscreens:
+    - main_touch
+  buffer_size: 25%
+  theme:
+    label:
+      text_font: font_sm
+      text_color: 0xF8FAFC
+    button:
+      radius: 14
+      shadow_width: 0
+      border_width: 0
+
+  # Gentle auto-dim after 5 minutes of inactivity; tap screen to wake to 85%
+  on_idle:
+    - timeout: 300s
+      then:
+        - globals.set:
+            id: g_screen_dimmed
+            value: "true"
+        - light.turn_on:
+            id: lcd_backlight
+            brightness: 20%
+
+  top_layer:
+    widgets:
+      # Subtle HA connection indicator on the top-right of the tab bar
+      - label:
+          id: lbl_ha_status
+          text: "CONNECTING..."
+          text_font: font_sm_bold
+          text_color: 0xF59E0B
+          align: TOP_RIGHT
+          x: -18
+          y: 25
+
+  pages:
+    - id: dashboard_page
+      bg_color: 0x0F172A
+      widgets:
+        # Swipe left/right across the content area OR tap tabs at the top
+        - tabview:
+            id: main_tabview
+            width: 100%
+            height: 100%
+            position: TOP
+            size: 12%
+            bg_color: 0x0F172A
+            tab_style:
+              bg_color: 0x1E293B
+              border_width: 1
+              border_side: BOTTOM
+              border_color: 0x334155
+              items:
+                bg_color: 0x1E293B
+                text_color: 0x94A3B8
+                text_font: font_md_bold
+                checked:
+                  bg_color: 0x0F172A
+                  text_color: 0x38BDF8
+                  border_width: 4
+                  border_side: BOTTOM
+                  border_color: 0x38BDF8
+            content_style:
+              bg_color: 0x0F172A
+              pad_all: 0
+            tabs:
+              # ===============================================================
+              # TAB 1: CLIMATE CONTROL (1024 x 528 content area)
+              # ===============================================================
+              - name: "Climate Control"
+                id: tab_climate
+                pad_all: 0
+                bg_color: 0x0F172A
+                scrollable: false
+                widgets:
+                  # --- Card 1: Automation Enabled ---
+                  - obj:
+                      x: 20
+                      y: 18
+                      width: 482
+                      height: 110
+                      radius: 16
+                      bg_color: 0x1E293B
+                      border_width: 1
+                      border_color: 0x334155
+                      pad_all: 20
+                      scrollable: false
+                      widgets:
+                        - label:
+                            text: "AUTOMATION ENABLED"
+                            text_font: font_sm_bold
+                            text_color: 0x94A3B8
+                            x: 0
+                            y: 4
+                        - label:
+                            id: lbl_climate_auto_state
+                            text: "--"
+                            text_font: font_md_bold
+                            text_color: 0x94A3B8
+                            x: 0
+                            y: 36
+                        - switch:
+                            id: sw_climate_auto
+                            width: 104
+                            height: 52
+                            align: RIGHT_MID
+                            bg_color: 0x334155
+                            indicator:
+                              checked:
+                                bg_color: 0x22C55E
+                            knob:
+                              bg_color: 0xF8FAFC
+                            on_value:
+                              - if:
+                                  condition:
+                                    lambda: 'return x != id(ha_climate_auto).state;'
+                                  then:
+                                    - if:
+                                        condition:
+                                          lambda: 'return x;'
+                                        then:
+                                          - homeassistant.action:
+                                              action: switch.turn_on
+                                              data:
+                                                entity_id: switch.smart_climate_optimizer_automation_enabled
+                                        else:
+                                          - homeassistant.action:
+                                              action: switch.turn_off
+                                              data:
+                                                entity_id: switch.smart_climate_optimizer_automation_enabled
+
+                  # --- Card 2: Current HVAC Mode ---
+                  - obj:
+                      x: 20
+                      y: 144
+                      width: 482
+                      height: 148
+                      radius: 16
+                      bg_color: 0x1E293B
+                      border_width: 1
+                      border_color: 0x334155
+                      pad_all: 20
+                      scrollable: false
+                      widgets:
+                        - label:
+                            text: "CURRENT HVAC MODE"
+                            text_font: font_sm_bold
+                            text_color: 0x94A3B8
+                            x: 0
+                            y: 0
+                        - label:
+                            id: lbl_climate_hvac_mode
+                            text: "--"
+                            text_font: font_lg_bold
+                            text_color: 0x38BDF8
+                            x: 0
+                            y: 34
+                        - label:
+                            id: lbl_climate_rec_sub
+                            text: "Recommended: --  |  Fan: --"
+                            text_font: font_sm
+                            text_color: 0xCBD5E1
+                            x: 0
+                            y: 84
+
+                  # --- Card 3: Base Ideal Temperature Control ---
+                  - obj:
+                      x: 20
+                      y: 308
+                      width: 482
+                      height: 202
+                      radius: 16
+                      bg_color: 0x1E293B
+                      border_width: 1
+                      border_color: 0x334155
+                      pad_all: 20
+                      scrollable: false
+                      widgets:
+                        - label:
+                            text: "BASE IDEAL TEMP"
+                            text_font: font_sm_bold
+                            text_color: 0x94A3B8
+                            align: TOP_LEFT
+                        - label:
+                            id: lbl_climate_eff_target
+                            text: "Effective: --"
+                            text_font: font_sm
+                            text_color: 0x38BDF8
+                            align: TOP_RIGHT
+                        - button:
+                            id: btn_temp_down
+                            width: 96
+                            height: 88
+                            align: LEFT_MID
+                            y: 10
+                            bg_color: 0x334155
+                            pressed:
+                              bg_color: 0x38BDF8
+                            widgets:
+                              - label:
+                                  text: "-"
+                                  text_font: font_xl_bold
+                                  text_color: 0xF8FAFC
+                                  align: CENTER
+                            on_click:
+                              - lambda: |-
+                                  float v = id(g_base_ideal_temp) - 0.5f;
+                                  if (v < 18.0f) v = 18.0f;
+                                  id(g_base_ideal_temp) = v;
+                              - script.execute: send_base_ideal_temp
+                        - label:
+                            id: lbl_climate_base_temp
+                            text: "-- °C"
+                            text_font: font_xl_bold
+                            text_color: 0xF8FAFC
+                            align: CENTER
+                            y: 10
+                        - button:
+                            id: btn_temp_up
+                            width: 96
+                            height: 88
+                            align: RIGHT_MID
+                            y: 10
+                            bg_color: 0x334155
+                            pressed:
+                              bg_color: 0xF97316
+                            widgets:
+                              - label:
+                                  text: "+"
+                                  text_font: font_xl_bold
+                                  text_color: 0xF8FAFC
+                                  align: CENTER
+                            on_click:
+                              - lambda: |-
+                                  float v = id(g_base_ideal_temp) + 0.5f;
+                                  if (v > 28.0f) v = 28.0f;
+                                  id(g_base_ideal_temp) = v;
+                              - script.execute: send_base_ideal_temp
+                        - label:
+                            text: "18.0 - 28.0 °C  (0.5° step)"
+                            text_font: font_sm
+                            text_color: 0x64748B
+                            align: BOTTOM_MID
+
+                  # --- Card 4: Live Decision & Planned Actions ---
+                  - obj:
+                      x: 522
+                      y: 18
+                      width: 482
+                      height: 492
+                      radius: 16
+                      bg_color: 0x1E293B
+                      border_width: 1
+                      border_color: 0x334155
+                      pad_all: 20
+                      scrollable: false
+                      widgets:
+                        - label:
+                            text: "LIVE DECISION & PLANNED ACTIONS"
+                            text_font: font_sm_bold
+                            text_color: 0x38BDF8
+                            align: TOP_LEFT
+                        - label:
+                            id: lbl_climate_dry_run
+                            text: "ACTIVE"
+                            text_font: font_sm_bold
+                            text_color: 0x22C55E
+                            align: TOP_RIGHT
+                        - label:
+                            id: lbl_climate_strategy
+                            text: "Strategy: --"
+                            text_font: font_md_bold
+                            text_color: 0xF8FAFC
+                            x: 0
+                            y: 34
+                            width: 440
+                            long_mode: DOT
+                        # Divider 1
+                        - obj:
+                            x: 0
+                            y: 72
+                            width: 440
+                            height: 1
+                            bg_color: 0x334155
+                            border_width: 0
+                            pad_all: 0
+                            scrollable: false
+                        - label:
+                            text: "DECISION REASON"
+                            text_font: font_sm_bold
+                            text_color: 0x94A3B8
+                            x: 0
+                            y: 84
+                        - label:
+                            id: lbl_climate_reason
+                            text: "Waiting for optimizer..."
+                            text_font: font_sm
+                            text_color: 0xF8FAFC
+                            x: 0
+                            y: 112
+                            width: 440
+                            height: 144
+                            long_mode: WRAP
+                        # Divider 2
+                        - obj:
+                            x: 0
+                            y: 264
+                            width: 440
+                            height: 1
+                            bg_color: 0x334155
+                            border_width: 0
+                            pad_all: 0
+                            scrollable: false
+                        - label:
+                            text: "PLANNED / LAST ACTIONS"
+                            text_font: font_sm_bold
+                            text_color: 0x94A3B8
+                            x: 0
+                            y: 276
+                        - label:
+                            id: lbl_climate_actions
+                            text: "- None"
+                            text_font: font_sm
+                            text_color: 0xCBD5E1
+                            x: 0
+                            y: 304
+                            width: 440
+                            height: 146
+                            long_mode: WRAP
+
+              # ===============================================================
+              # TAB 2: EV CHARGING (1024 x 528 content area)
+              # ===============================================================
+              - name: "EV Charging"
+                id: tab_ev
+                pad_all: 0
+                bg_color: 0x0F172A
+                scrollable: false
+                widgets:
+                  # --- Card 1: Automation Enabled ---
+                  - obj:
+                      x: 20
+                      y: 18
+                      width: 482
+                      height: 110
+                      radius: 16
+                      bg_color: 0x1E293B
+                      border_width: 1
+                      border_color: 0x334155
+                      pad_all: 20
+                      scrollable: false
+                      widgets:
+                        - label:
+                            text: "AUTOMATION ENABLED"
+                            text_font: font_sm_bold
+                            text_color: 0x94A3B8
+                            x: 0
+                            y: 4
+                        - label:
+                            id: lbl_ev_auto_state
+                            text: "--"
+                            text_font: font_md_bold
+                            text_color: 0x94A3B8
+                            x: 0
+                            y: 36
+                        - switch:
+                            id: sw_ev_auto
+                            width: 104
+                            height: 52
+                            align: RIGHT_MID
+                            bg_color: 0x334155
+                            indicator:
+                              checked:
+                                bg_color: 0x22C55E
+                            knob:
+                              bg_color: 0xF8FAFC
+                            on_value:
+                              - if:
+                                  condition:
+                                    lambda: 'return x != id(ha_ev_auto).state;'
+                                  then:
+                                    - if:
+                                        condition:
+                                          lambda: 'return x;'
+                                        then:
+                                          - homeassistant.action:
+                                              action: switch.turn_on
+                                              data:
+                                                entity_id: switch.smart_ev_charger_optimizer_automation_enabled
+                                        else:
+                                          - homeassistant.action:
+                                              action: switch.turn_off
+                                              data:
+                                                entity_id: switch.smart_ev_charger_optimizer_automation_enabled
+
+                  # --- Card 2: Target Current ---
+                  - obj:
+                      x: 20
+                      y: 144
+                      width: 482
+                      height: 196
+                      radius: 16
+                      bg_color: 0x1E293B
+                      border_width: 1
+                      border_color: 0x334155
+                      pad_all: 20
+                      scrollable: false
+                      widgets:
+                        - label:
+                            text: "TARGET CURRENT"
+                            text_font: font_sm_bold
+                            text_color: 0x94A3B8
+                            align: TOP_LEFT
+                        - label:
+                            id: lbl_ev_target_current
+                            text: "-- A"
+                            text_font: font_xl_bold
+                            text_color: 0x38BDF8
+                            align: CENTER
+                            y: -4
+                        - label:
+                            id: lbl_ev_context_sub
+                            text: "EV SOC: --  |  Excess Solar: --"
+                            text_font: font_sm
+                            text_color: 0xCBD5E1
+                            align: BOTTOM_MID
+
+                  # --- Card 3: Recommended Action ---
+                  - obj:
+                      x: 20
+                      y: 356
+                      width: 482
+                      height: 154
+                      radius: 16
+                      bg_color: 0x1E293B
+                      border_width: 1
+                      border_color: 0x334155
+                      pad_all: 20
+                      scrollable: false
+                      widgets:
+                        - label:
+                            text: "RECOMMENDED ACTION"
+                            text_font: font_sm_bold
+                            text_color: 0x94A3B8
+                            x: 0
+                            y: 0
+                        - label:
+                            id: lbl_ev_rec_action
+                            text: "--"
+                            text_font: font_lg_bold
+                            text_color: 0x22C55E
+                            x: 0
+                            y: 36
+                        - label:
+                            id: lbl_ev_strategy
+                            text: "Strategy: --"
+                            text_font: font_sm
+                            text_color: 0xCBD5E1
+                            x: 0
+                            y: 88
+                            width: 440
+                            long_mode: DOT
+
+                  # --- Card 4: Emergency Charge ON / OFF ---
+                  - obj:
+                      x: 522
+                      y: 18
+                      width: 482
+                      height: 274
+                      radius: 16
+                      bg_color: 0x1E293B
+                      border_width: 1
+                      border_color: 0x334155
+                      pad_all: 20
+                      scrollable: false
+                      widgets:
+                        - label:
+                            text: "EMERGENCY CHARGE"
+                            text_font: font_sm_bold
+                            text_color: 0xF59E0B
+                            x: 0
+                            y: 0
+                        - label:
+                            id: lbl_ev_emerg_status
+                            text: "INACTIVE"
+                            text_font: font_lg_bold
+                            text_color: 0x94A3B8
+                            x: 0
+                            y: 32
+                        - label:
+                            id: lbl_ev_emerg_sub
+                            text: "Tap ON to force full-rate charging for 1 hour"
+                            text_font: font_sm
+                            text_color: 0x94A3B8
+                            x: 0
+                            y: 80
+                            width: 440
+                            long_mode: DOT
+                        - button:
+                            id: btn_ev_emerg_on
+                            x: 0
+                            y: 128
+                            width: 212
+                            height: 100
+                            bg_color: 0x991B1B
+                            pressed:
+                              bg_color: 0xEF4444
+                            widgets:
+                              - label:
+                                  text: "EMERGENCY ON\n(1 HOUR)"
+                                  text_font: font_md_bold
+                                  text_color: 0xF8FAFC
+                                  text_align: CENTER
+                                  align: CENTER
+                            on_click:
+                              - homeassistant.action:
+                                  action: button.press
+                                  data:
+                                    entity_id: button.smart_ev_charger_optimizer_emergency_charge_1h
+                        - button:
+                            id: btn_ev_emerg_off
+                            x: 228
+                            y: 128
+                            width: 212
+                            height: 100
+                            bg_color: 0x334155
+                            border_width: 1
+                            border_color: 0x475569
+                            pressed:
+                              bg_color: 0x64748B
+                            widgets:
+                              - label:
+                                  text: "EMERGENCY OFF\n(CANCEL)"
+                                  text_font: font_md_bold
+                                  text_color: 0xF8FAFC
+                                  text_align: CENTER
+                                  align: CENTER
+                            on_click:
+                              - homeassistant.action:
+                                  action: button.press
+                                  data:
+                                    entity_id: button.smart_ev_charger_optimizer_cancel_emergency_charge
+
+                  # --- Card 5: Live EV Decision & Last Action ---
+                  - obj:
+                      x: 522
+                      y: 308
+                      width: 482
+                      height: 202
+                      radius: 16
+                      bg_color: 0x1E293B
+                      border_width: 1
+                      border_color: 0x334155
+                      pad_all: 20
+                      scrollable: false
+                      widgets:
+                        - label:
+                            text: "LIVE DECISION & LAST ACTION"
+                            text_font: font_sm_bold
+                            text_color: 0x94A3B8
+                            x: 0
+                            y: 0
+                        - label:
+                            id: lbl_ev_reason
+                            text: "Waiting for EV optimizer..."
+                            text_font: font_sm
+                            text_color: 0xF8FAFC
+                            x: 0
+                            y: 30
+                            width: 440
+                            height: 82
+                            long_mode: WRAP
+                        - label:
+                            id: lbl_ev_last_action
+                            text: "Last: --"
+                            text_font: font_sm
+                            text_color: 0x38BDF8
+                            x: 0
+                            y: 118
+                            width: 440
+                            height: 44
+                            long_mode: WRAP

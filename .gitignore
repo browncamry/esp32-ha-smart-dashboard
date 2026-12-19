@@ -1,0 +1,24 @@
+# Home Assistant backups (contains sensitive configs & tokens)
+ha_backup/
+
+# ESPHome secrets & build artifacts
+secrets.yaml
+.esphome/
+*.bin
+*.elf
+*.uf2
+
+# Python virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
