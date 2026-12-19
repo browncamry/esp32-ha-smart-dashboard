@@ -745,65 +745,430 @@ lvgl:
 
   pages:
     # =========================================================================
-    # PAGE 1: CLIMATE CONTROL (1024 x 600, 72px static tab header + 528px body)
+    # PAGE 1 (DEFAULT): EV CHARGING (1024 x 600, 72px header + 528px body)
     # =========================================================================
-    - id: page_climate
+    - id: page_ev
       bg_color: 0x0F172A
       pad_all: 0
       scrollable: false
       widgets:
-        # --- Static Top Tab Bar (No Swipe) ---
+        # --- Static Top Tab Bar (Clear Rounded Pill Tab Buttons) ---
         - obj:
             x: 0
             y: 0
             width: 1024
             height: 72
             radius: 0
-            bg_color: 0x1E293B
+            bg_color: 0x0B1120
             border_width: 1
             border_side: BOTTOM
             border_color: 0x334155
             pad_all: 0
             scrollable: false
             widgets:
-              # Tab 1: Active
+              # Left Tab (Active): EV Charging
               - button:
-                  x: 0
-                  y: 0
-                  width: 420
-                  height: 71
-                  radius: 0
-                  bg_color: 0x0F172A
-                  border_width: 4
-                  border_side: BOTTOM
+                  x: 20
+                  y: 10
+                  width: 400
+                  height: 52
+                  radius: 12
+                  bg_color: 0x0284C7
+                  border_width: 2
                   border_color: 0x38BDF8
+                  widgets:
+                    - label:
+                        text: "EV Charging"
+                        text_font: font_md_bold
+                        text_color: 0xFFFFFF
+                        align: CENTER
+              # Right Tab (Inactive): Climate Control — tap to switch instantly
+              - button:
+                  x: 436
+                  y: 10
+                  width: 400
+                  height: 52
+                  radius: 12
+                  bg_color: 0x1E293B
+                  border_width: 2
+                  border_color: 0x475569
+                  pressed:
+                    bg_color: 0x334155
                   widgets:
                     - label:
                         text: "Climate Control"
                         text_font: font_md_bold
-                        text_color: 0x38BDF8
+                        text_color: 0xCBD5E1
                         align: CENTER
-              # Tab 2: Tap to switch instantly
-              - button:
-                  x: 420
+                  on_click:
+                    - lvgl.page.show:
+                        id: page_climate
+                        animation: NONE
+                        time: 0ms
+
+        # --- Card 1: Automation Enabled ---
+        - obj:
+            x: 20
+            y: 88
+            width: 482
+            height: 100
+            radius: 16
+            bg_color: 0x1E293B
+            border_width: 1
+            border_color: 0x334155
+            pad_all: 18
+            scrollable: false
+            widgets:
+              - label:
+                  text: "AUTOMATION ENABLED"
+                  text_font: font_sm_bold
+                  text_color: 0x94A3B8
+                  x: 0
+                  y: 2
+              - label:
+                  id: lbl_ev_auto_state
+                  text: "--"
+                  text_font: font_md_bold
+                  text_color: 0x94A3B8
+                  x: 0
+                  y: 32
+              - switch:
+                  id: sw_ev_auto
+                  width: 112
+                  height: 52
+                  align: RIGHT_MID
+                  bg_color: 0x334155
+                  indicator:
+                    checked:
+                      bg_color: 0x22C55E
+                  knob:
+                    bg_color: 0xF8FAFC
+                  on_value:
+                    - if:
+                        condition:
+                          lambda: 'return x != id(ha_ev_auto).state;'
+                        then:
+                          - lambda: |-
+                              ESP_LOGI("ui", "EV Automation switch toggled -> %s", x ? "ON" : "OFF");
+                          - if:
+                              condition:
+                                lambda: 'return x;'
+                              then:
+                                - homeassistant.action:
+                                    action: switch.turn_on
+                                    data:
+                                      entity_id: switch.smart_ev_charger_optimizer_automation_enabled
+                              else:
+                                - homeassistant.action:
+                                    action: switch.turn_off
+                                    data:
+                                      entity_id: switch.smart_ev_charger_optimizer_automation_enabled
+
+        # --- Card 2A: Target Current ---
+        - obj:
+            x: 20
+            y: 202
+            width: 234
+            height: 210
+            radius: 16
+            bg_color: 0x1E293B
+            border_width: 1
+            border_color: 0x334155
+            pad_all: 18
+            scrollable: false
+            widgets:
+              - label:
+                  text: "TARGET CURRENT"
+                  text_font: font_sm_bold
+                  text_color: 0x94A3B8
+                  align: TOP_MID
+              - label:
+                  id: lbl_ev_target_current
+                  text: "0 A"
+                  text_font: font_xl_bold
+                  text_color: 0x94A3B8
+                  align: CENTER
+                  y: -4
+              - label:
+                  id: lbl_ev_limit_sub
+                  text: "Idle | Limit: --"
+                  text_font: font_sm
+                  text_color: 0xCBD5E1
+                  align: BOTTOM_MID
+                  y: -26
+              - label:
+                  id: lbl_ev_solar_sub
+                  text: "Excess Solar: --"
+                  text_font: font_sm
+                  text_color: 0x94A3B8
+                  align: BOTTOM_MID
+
+        # --- Card 2B: Last Known BYD Battery SOC ---
+        - obj:
+            x: 268
+            y: 202
+            width: 234
+            height: 210
+            radius: 16
+            bg_color: 0x1E293B
+            border_width: 1
+            border_color: 0x334155
+            pad_all: 18
+            scrollable: false
+            widgets:
+              - label:
+                  text: "BYD BATTERY SOC"
+                  text_font: font_sm_bold
+                  text_color: 0x94A3B8
+                  align: TOP_MID
+              - label:
+                  id: lbl_byd_soc
+                  text: "--%"
+                  text_font: font_xl_bold
+                  text_color: 0x22C55E
+                  align: CENTER
+                  y: -12
+              - bar:
+                  id: bar_byd_soc
+                  width: 194
+                  height: 16
+                  align: BOTTOM_MID
+                  y: -28
+                  min_value: 0
+                  max_value: 100
+                  value: 0
+                  bg_color: 0x0F172A
+                  radius: 8
+                  indicator:
+                    bg_color: 0x22C55E
+                    radius: 8
+              - label:
+                  text: "Last Known SOC"
+                  text_font: font_sm
+                  text_color: 0x94A3B8
+                  align: BOTTOM_MID
+
+        # --- Card 3: Recommended Action ---
+        - obj:
+            x: 20
+            y: 426
+            width: 482
+            height: 158
+            radius: 16
+            bg_color: 0x1E293B
+            border_width: 1
+            border_color: 0x334155
+            pad_all: 20
+            scrollable: false
+            widgets:
+              - label:
+                  text: "RECOMMENDED ACTION"
+                  text_font: font_sm_bold
+                  text_color: 0x94A3B8
+                  x: 0
                   y: 0
-                  width: 420
-                  height: 71
-                  radius: 0
+              - label:
+                  id: lbl_ev_rec_action
+                  text: "--"
+                  text_font: font_lg_bold
+                  text_color: 0x22C55E
+                  x: 0
+                  y: 36
+              - label:
+                  id: lbl_ev_strategy
+                  text: "Strategy: --"
+                  text_font: font_sm
+                  text_color: 0xCBD5E1
+                  x: 0
+                  y: 88
+                  width: 440
+                  long_mode: DOT
+
+        # --- Card 4: Emergency Charge ON / OFF ---
+        - obj:
+            x: 522
+            y: 88
+            width: 482
+            height: 276
+            radius: 16
+            bg_color: 0x1E293B
+            border_width: 1
+            border_color: 0x334155
+            pad_all: 20
+            scrollable: false
+            widgets:
+              - label:
+                  text: "EMERGENCY CHARGE"
+                  text_font: font_sm_bold
+                  text_color: 0xF59E0B
+                  x: 0
+                  y: 0
+              - label:
+                  id: lbl_ev_emerg_status
+                  text: "INACTIVE"
+                  text_font: font_lg_bold
+                  text_color: 0x94A3B8
+                  x: 0
+                  y: 32
+              - label:
+                  id: lbl_ev_emerg_sub
+                  text: "Tap ON to force full-rate charging for 1 hour"
+                  text_font: font_sm
+                  text_color: 0x94A3B8
+                  x: 0
+                  y: 80
+                  width: 440
+                  long_mode: DOT
+              - button:
+                  id: btn_ev_emerg_on
+                  x: 0
+                  y: 128
+                  width: 212
+                  height: 100
+                  bg_color: 0x991B1B
+                  pressed:
+                    bg_color: 0xEF4444
+                  widgets:
+                    - label:
+                        text: "EMERGENCY ON\n(1 HOUR)"
+                        text_font: font_md_bold
+                        text_color: 0xF8FAFC
+                        text_align: CENTER
+                        align: CENTER
+                  on_click:
+                    - lambda: |-
+                        ESP_LOGI("ui", "EV Emergency ON (1h) pressed");
+                    - homeassistant.action:
+                        action: button.press
+                        data:
+                          entity_id: button.smart_ev_charger_optimizer_emergency_charge_1h
+              - button:
+                  id: btn_ev_emerg_off
+                  x: 228
+                  y: 128
+                  width: 212
+                  height: 100
+                  bg_color: 0x334155
+                  border_width: 1
+                  border_color: 0x475569
+                  pressed:
+                    bg_color: 0x64748B
+                  widgets:
+                    - label:
+                        text: "EMERGENCY OFF\n(CANCEL)"
+                        text_font: font_md_bold
+                        text_color: 0xF8FAFC
+                        text_align: CENTER
+                        align: CENTER
+                  on_click:
+                    - lambda: |-
+                        ESP_LOGI("ui", "EV Emergency OFF (Cancel) pressed");
+                    - homeassistant.action:
+                        action: button.press
+                        data:
+                          entity_id: button.smart_ev_charger_optimizer_cancel_emergency_charge
+
+        # --- Card 5: Live EV Decision & Last Action ---
+        - obj:
+            x: 522
+            y: 378
+            width: 482
+            height: 206
+            radius: 16
+            bg_color: 0x1E293B
+            border_width: 1
+            border_color: 0x334155
+            pad_all: 20
+            scrollable: false
+            widgets:
+              - label:
+                  text: "LIVE DECISION & LAST ACTION"
+                  text_font: font_sm_bold
+                  text_color: 0x94A3B8
+                  x: 0
+                  y: 0
+              - label:
+                  id: lbl_ev_reason
+                  text: "Waiting for EV optimizer..."
+                  text_font: font_sm
+                  text_color: 0xF8FAFC
+                  x: 0
+                  y: 30
+                  width: 440
+                  height: 86
+                  long_mode: WRAP
+              - label:
+                  id: lbl_ev_last_action
+                  text: "Last: --"
+                  text_font: font_sm
+                  text_color: 0x38BDF8
+                  x: 0
+                  y: 122
+                  width: 440
+                  height: 44
+                  long_mode: WRAP
+
+    # =========================================================================
+    # PAGE 2: CLIMATE CONTROL (1024 x 600, 72px header + 528px body)
+    # =========================================================================
+    - id: page_climate
+      bg_color: 0x0F172A
+      pad_all: 0
+      scrollable: false
+      widgets:
+        # --- Static Top Tab Bar (Clear Rounded Pill Tab Buttons) ---
+        - obj:
+            x: 0
+            y: 0
+            width: 1024
+            height: 72
+            radius: 0
+            bg_color: 0x0B1120
+            border_width: 1
+            border_side: BOTTOM
+            border_color: 0x334155
+            pad_all: 0
+            scrollable: false
+            widgets:
+              # Left Tab (Inactive): EV Charging — tap to switch instantly
+              - button:
+                  x: 20
+                  y: 10
+                  width: 400
+                  height: 52
+                  radius: 12
                   bg_color: 0x1E293B
+                  border_width: 2
+                  border_color: 0x475569
                   pressed:
                     bg_color: 0x334155
                   widgets:
                     - label:
                         text: "EV Charging"
                         text_font: font_md_bold
-                        text_color: 0x94A3B8
+                        text_color: 0xCBD5E1
                         align: CENTER
                   on_click:
                     - lvgl.page.show:
                         id: page_ev
                         animation: NONE
                         time: 0ms
+              # Right Tab (Active): Climate Control
+              - button:
+                  x: 436
+                  y: 10
+                  width: 400
+                  height: 52
+                  radius: 12
+                  bg_color: 0x0284C7
+                  border_width: 2
+                  border_color: 0x38BDF8
+                  widgets:
+                    - label:
+                        text: "Climate Control"
+                        text_font: font_md_bold
+                        text_color: 0xFFFFFF
+                        align: CENTER
 
         # --- Card 1: Automation Enabled ---
         - obj:
@@ -1196,367 +1561,4 @@ lvgl:
                   y: 306
                   width: 440
                   height: 148
-                  long_mode: WRAP
-
-    # =========================================================================
-    # PAGE 2: EV CHARGING (1024 x 600, 72px static tab header + 528px body)
-    # =========================================================================
-    - id: page_ev
-      bg_color: 0x0F172A
-      pad_all: 0
-      scrollable: false
-      widgets:
-        # --- Static Top Tab Bar (No Swipe) ---
-        - obj:
-            x: 0
-            y: 0
-            width: 1024
-            height: 72
-            radius: 0
-            bg_color: 0x1E293B
-            border_width: 1
-            border_side: BOTTOM
-            border_color: 0x334155
-            pad_all: 0
-            scrollable: false
-            widgets:
-              # Tab 1: Tap to switch instantly
-              - button:
-                  x: 0
-                  y: 0
-                  width: 420
-                  height: 71
-                  radius: 0
-                  bg_color: 0x1E293B
-                  pressed:
-                    bg_color: 0x334155
-                  widgets:
-                    - label:
-                        text: "Climate Control"
-                        text_font: font_md_bold
-                        text_color: 0x94A3B8
-                        align: CENTER
-                  on_click:
-                    - lvgl.page.show:
-                        id: page_climate
-                        animation: NONE
-                        time: 0ms
-              # Tab 2: Active
-              - button:
-                  x: 420
-                  y: 0
-                  width: 420
-                  height: 71
-                  radius: 0
-                  bg_color: 0x0F172A
-                  border_width: 4
-                  border_side: BOTTOM
-                  border_color: 0x38BDF8
-                  widgets:
-                    - label:
-                        text: "EV Charging"
-                        text_font: font_md_bold
-                        text_color: 0x38BDF8
-                        align: CENTER
-
-        # --- Card 1: Automation Enabled ---
-        - obj:
-            x: 20
-            y: 88
-            width: 482
-            height: 100
-            radius: 16
-            bg_color: 0x1E293B
-            border_width: 1
-            border_color: 0x334155
-            pad_all: 18
-            scrollable: false
-            widgets:
-              - label:
-                  text: "AUTOMATION ENABLED"
-                  text_font: font_sm_bold
-                  text_color: 0x94A3B8
-                  x: 0
-                  y: 2
-              - label:
-                  id: lbl_ev_auto_state
-                  text: "--"
-                  text_font: font_md_bold
-                  text_color: 0x94A3B8
-                  x: 0
-                  y: 32
-              - switch:
-                  id: sw_ev_auto
-                  width: 112
-                  height: 52
-                  align: RIGHT_MID
-                  bg_color: 0x334155
-                  indicator:
-                    checked:
-                      bg_color: 0x22C55E
-                  knob:
-                    bg_color: 0xF8FAFC
-                  on_value:
-                    - if:
-                        condition:
-                          lambda: 'return x != id(ha_ev_auto).state;'
-                        then:
-                          - lambda: |-
-                              ESP_LOGI("ui", "EV Automation switch toggled -> %s", x ? "ON" : "OFF");
-                          - if:
-                              condition:
-                                lambda: 'return x;'
-                              then:
-                                - homeassistant.action:
-                                    action: switch.turn_on
-                                    data:
-                                      entity_id: switch.smart_ev_charger_optimizer_automation_enabled
-                              else:
-                                - homeassistant.action:
-                                    action: switch.turn_off
-                                    data:
-                                      entity_id: switch.smart_ev_charger_optimizer_automation_enabled
-
-        # --- Card 2A: Target Current ---
-        - obj:
-            x: 20
-            y: 202
-            width: 234
-            height: 210
-            radius: 16
-            bg_color: 0x1E293B
-            border_width: 1
-            border_color: 0x334155
-            pad_all: 18
-            scrollable: false
-            widgets:
-              - label:
-                  text: "TARGET CURRENT"
-                  text_font: font_sm_bold
-                  text_color: 0x94A3B8
-                  align: TOP_MID
-              - label:
-                  id: lbl_ev_target_current
-                  text: "0 A"
-                  text_font: font_xl_bold
-                  text_color: 0x94A3B8
-                  align: CENTER
-                  y: -4
-              - label:
-                  id: lbl_ev_limit_sub
-                  text: "Idle | Limit: --"
-                  text_font: font_sm
-                  text_color: 0xCBD5E1
-                  align: BOTTOM_MID
-                  y: -26
-              - label:
-                  id: lbl_ev_solar_sub
-                  text: "Excess Solar: --"
-                  text_font: font_sm
-                  text_color: 0x94A3B8
-                  align: BOTTOM_MID
-
-        # --- Card 2B: Last Known BYD Battery SOC ---
-        - obj:
-            x: 268
-            y: 202
-            width: 234
-            height: 210
-            radius: 16
-            bg_color: 0x1E293B
-            border_width: 1
-            border_color: 0x334155
-            pad_all: 18
-            scrollable: false
-            widgets:
-              - label:
-                  text: "BYD BATTERY SOC"
-                  text_font: font_sm_bold
-                  text_color: 0x94A3B8
-                  align: TOP_MID
-              - label:
-                  id: lbl_byd_soc
-                  text: "--%"
-                  text_font: font_xl_bold
-                  text_color: 0x22C55E
-                  align: CENTER
-                  y: -12
-              - bar:
-                  id: bar_byd_soc
-                  width: 194
-                  height: 16
-                  align: BOTTOM_MID
-                  y: -28
-                  min_value: 0
-                  max_value: 100
-                  value: 0
-                  bg_color: 0x0F172A
-                  radius: 8
-                  indicator:
-                    bg_color: 0x22C55E
-                    radius: 8
-              - label:
-                  text: "Last Known SOC"
-                  text_font: font_sm
-                  text_color: 0x94A3B8
-                  align: BOTTOM_MID
-
-        # --- Card 3: Recommended Action ---
-        - obj:
-            x: 20
-            y: 426
-            width: 482
-            height: 158
-            radius: 16
-            bg_color: 0x1E293B
-            border_width: 1
-            border_color: 0x334155
-            pad_all: 20
-            scrollable: false
-            widgets:
-              - label:
-                  text: "RECOMMENDED ACTION"
-                  text_font: font_sm_bold
-                  text_color: 0x94A3B8
-                  x: 0
-                  y: 0
-              - label:
-                  id: lbl_ev_rec_action
-                  text: "--"
-                  text_font: font_lg_bold
-                  text_color: 0x22C55E
-                  x: 0
-                  y: 36
-              - label:
-                  id: lbl_ev_strategy
-                  text: "Strategy: --"
-                  text_font: font_sm
-                  text_color: 0xCBD5E1
-                  x: 0
-                  y: 88
-                  width: 440
-                  long_mode: DOT
-
-        # --- Card 4: Emergency Charge ON / OFF ---
-        - obj:
-            x: 522
-            y: 88
-            width: 482
-            height: 276
-            radius: 16
-            bg_color: 0x1E293B
-            border_width: 1
-            border_color: 0x334155
-            pad_all: 20
-            scrollable: false
-            widgets:
-              - label:
-                  text: "EMERGENCY CHARGE"
-                  text_font: font_sm_bold
-                  text_color: 0xF59E0B
-                  x: 0
-                  y: 0
-              - label:
-                  id: lbl_ev_emerg_status
-                  text: "INACTIVE"
-                  text_font: font_lg_bold
-                  text_color: 0x94A3B8
-                  x: 0
-                  y: 32
-              - label:
-                  id: lbl_ev_emerg_sub
-                  text: "Tap ON to force full-rate charging for 1 hour"
-                  text_font: font_sm
-                  text_color: 0x94A3B8
-                  x: 0
-                  y: 80
-                  width: 440
-                  long_mode: DOT
-              - button:
-                  id: btn_ev_emerg_on
-                  x: 0
-                  y: 128
-                  width: 212
-                  height: 100
-                  bg_color: 0x991B1B
-                  pressed:
-                    bg_color: 0xEF4444
-                  widgets:
-                    - label:
-                        text: "EMERGENCY ON\n(1 HOUR)"
-                        text_font: font_md_bold
-                        text_color: 0xF8FAFC
-                        text_align: CENTER
-                        align: CENTER
-                  on_click:
-                    - lambda: |-
-                        ESP_LOGI("ui", "EV Emergency ON (1h) pressed");
-                    - homeassistant.action:
-                        action: button.press
-                        data:
-                          entity_id: button.smart_ev_charger_optimizer_emergency_charge_1h
-              - button:
-                  id: btn_ev_emerg_off
-                  x: 228
-                  y: 128
-                  width: 212
-                  height: 100
-                  bg_color: 0x334155
-                  border_width: 1
-                  border_color: 0x475569
-                  pressed:
-                    bg_color: 0x64748B
-                  widgets:
-                    - label:
-                        text: "EMERGENCY OFF\n(CANCEL)"
-                        text_font: font_md_bold
-                        text_color: 0xF8FAFC
-                        text_align: CENTER
-                        align: CENTER
-                  on_click:
-                    - lambda: |-
-                        ESP_LOGI("ui", "EV Emergency OFF (Cancel) pressed");
-                    - homeassistant.action:
-                        action: button.press
-                        data:
-                          entity_id: button.smart_ev_charger_optimizer_cancel_emergency_charge
-
-        # --- Card 5: Live EV Decision & Last Action ---
-        - obj:
-            x: 522
-            y: 378
-            width: 482
-            height: 206
-            radius: 16
-            bg_color: 0x1E293B
-            border_width: 1
-            border_color: 0x334155
-            pad_all: 20
-            scrollable: false
-            widgets:
-              - label:
-                  text: "LIVE DECISION & LAST ACTION"
-                  text_font: font_sm_bold
-                  text_color: 0x94A3B8
-                  x: 0
-                  y: 0
-              - label:
-                  id: lbl_ev_reason
-                  text: "Waiting for EV optimizer..."
-                  text_font: font_sm
-                  text_color: 0xF8FAFC
-                  x: 0
-                  y: 30
-                  width: 440
-                  height: 86
-                  long_mode: WRAP
-              - label:
-                  id: lbl_ev_last_action
-                  text: "Last: --"
-                  text_font: font_sm
-                  text_color: 0x38BDF8
-                  x: 0
-                  y: 122
-                  width: 440
-                  height: 44
                   long_mode: WRAP
