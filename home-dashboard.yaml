@@ -490,6 +490,19 @@ sensor:
             if (isnan(x)) return std::string("Excess Solar: --");
             return str_sprintf("Excess Solar: %.2f kW", x);
 
+  - platform: homeassistant
+    id: ha_ev_charging_power
+    entity_id: sensor.sigen_ac_charger_charging_power
+    on_value:
+      - lvgl.label.update:
+          id: lbl_ev_charging_power
+          text: !lambda |-
+            if (isnan(x)) return std::string("-- kW");
+            return str_sprintf("%.2f kW", x);
+          text_color: !lambda |-
+            if (isnan(x) || x <= 0.05f) return lv_color_hex(0x94A3B8);
+            return lv_color_hex(0x22C55E);
+
 text_sensor:
   # --- Page 1: Climate Control ---
   # Main iZone ducted HVAC controller current state (cool / heat / fan_only / dry / auto / off)
@@ -641,8 +654,8 @@ text_sensor:
       - lvgl.label.update:
           id: lbl_ev_rec_action
           text: !lambda |-
-            if (x == "start") return std::string("START CHARGING");
-            if (x == "stop") return std::string("STOP CHARGING");
+            if (x == "start") return std::string("START");
+            if (x == "stop") return std::string("STOP");
             if (x == "hold") return std::string("HOLD");
             if (x.empty() || x == "unknown") return std::string("--");
             std::string up = x;
@@ -653,6 +666,22 @@ text_sensor:
             if (x == "stop") return lv_color_hex(0xEF4444);
             if (x == "hold") return lv_color_hex(0xF59E0B);
             return lv_color_hex(0x94A3B8);
+
+  - platform: homeassistant
+    id: ha_ev_charger_state
+    entity_id: sensor.sigen_ac_charger_system_state
+    on_value:
+      - lvgl.label.update:
+          id: lbl_ev_charger_state
+          text: !lambda |-
+            if (x.empty() || x == "unknown" || x == "unavailable") {
+              return std::string("AC Charger: --");
+            }
+            std::string s = x;
+            for (auto &c : s) {
+              if (c == '_') c = ' ';
+            }
+            return "Charger: " + s;
 
   - platform: homeassistant
     id: ha_ev_strategy
@@ -948,40 +977,74 @@ lvgl:
                   text_color: 0x94A3B8
                   align: BOTTOM_MID
 
-        # --- Card 3: Recommended Action ---
+        # --- Card 3A: Recommended Action ---
         - obj:
             x: 20
             y: 426
-            width: 482
+            width: 234
             height: 158
             radius: 16
             bg_color: 0x1E293B
             border_width: 1
             border_color: 0x334155
-            pad_all: 20
+            pad_all: 16
             scrollable: false
             widgets:
               - label:
-                  text: "RECOMMENDED ACTION"
+                  text: "RECOMMENDED"
                   text_font: font_sm_bold
                   text_color: 0x94A3B8
-                  x: 0
-                  y: 0
+                  align: TOP_MID
               - label:
                   id: lbl_ev_rec_action
                   text: "--"
                   text_font: font_lg_bold
                   text_color: 0x22C55E
-                  x: 0
-                  y: 36
+                  align: CENTER
+                  y: -2
               - label:
                   id: lbl_ev_strategy
                   text: "Strategy: --"
                   text_font: font_sm
                   text_color: 0xCBD5E1
-                  x: 0
-                  y: 88
-                  width: 440
+                  align: BOTTOM_MID
+                  width: 202
+                  text_align: CENTER
+                  long_mode: DOT
+
+        # --- Card 3B: EV Charging Power (AC Charger kW) ---
+        - obj:
+            x: 268
+            y: 426
+            width: 234
+            height: 158
+            radius: 16
+            bg_color: 0x1E293B
+            border_width: 1
+            border_color: 0x334155
+            pad_all: 16
+            scrollable: false
+            widgets:
+              - label:
+                  text: "CHARGING POWER"
+                  text_font: font_sm_bold
+                  text_color: 0x94A3B8
+                  align: TOP_MID
+              - label:
+                  id: lbl_ev_charging_power
+                  text: "0.00 kW"
+                  text_font: font_lg_bold
+                  text_color: 0x94A3B8
+                  align: CENTER
+                  y: -2
+              - label:
+                  id: lbl_ev_charger_state
+                  text: "Charger: --"
+                  text_font: font_sm
+                  text_color: 0xCBD5E1
+                  align: BOTTOM_MID
+                  width: 202
+                  text_align: CENTER
                   long_mode: DOT
 
         # --- Card 4: Emergency Charge ON / OFF ---
