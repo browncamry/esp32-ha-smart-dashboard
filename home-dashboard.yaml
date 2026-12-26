@@ -401,10 +401,10 @@ sensor:
             if (isnan(x)) return std::string("Target: --");
             return str_sprintf("Target: %.1f °C", x);
 
-  # Room Temperatures (Master, Jake's Bedroom, Matilda's Bedroom, Living Room)
+  # Room Temperatures — ALPSTUGA Matter Sensors (Master, Jake, Matilda, Living)
   - platform: homeassistant
     id: ha_temp_master
-    entity_id: sensor.master_co2_monitor_temperature
+    entity_id: sensor.master_bedroom_master_room_air_quality_monitor_temperature
     on_value:
       - lvgl.label.update:
           id: lbl_temp_master
@@ -414,7 +414,7 @@ sensor:
 
   - platform: homeassistant
     id: ha_temp_jake
-    entity_id: sensor.jake_s_co2_monitor_temperature
+    entity_id: sensor.jakes_bedroom_jake_s_air_quality_monitor_temperature
     on_value:
       - lvgl.label.update:
           id: lbl_temp_jake
@@ -424,7 +424,7 @@ sensor:
 
   - platform: homeassistant
     id: ha_temp_matilda
-    entity_id: sensor.matilda_s_co2_monitor_temperature
+    entity_id: sensor.matildas_bedroom_matilda_air_quality_monitor_temperature
     on_value:
       - lvgl.label.update:
           id: lbl_temp_matilda
@@ -434,7 +434,7 @@ sensor:
 
   - platform: homeassistant
     id: ha_temp_living
-    entity_id: sensor.iam_t1_29dd_temperature
+    entity_id: sensor.living_room_living_room_air_quality_sensor_temperature
     on_value:
       - lvgl.label.update:
           id: lbl_temp_living
